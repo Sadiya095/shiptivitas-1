@@ -35,19 +35,22 @@ export default class Board extends React.Component {
     };
 
     this.drake = null;
-    this.handleDrop = this.handleDrop.bind(this);
+this.dragOrigin = null;
+this.handleDrag = this.handleDrag.bind(this);
+this.handleDrop = this.handleDrop.bind(this);
   }
 
-  componentDidMount() {
-    const containers = [
-      this.swimlanes.backlog.current,
-      this.swimlanes.inProgress.current,
-      this.swimlanes.complete.current,
-    ];
+componentDidMount() {
+  const containers = [
+    this.swimlanes.backlog.current,
+    this.swimlanes.inProgress.current,
+    this.swimlanes.complete.current,
+  ];
 
-    this.drake = Dragula(containers);
-    this.drake.on('drop', this.handleDrop);
-  }
+  this.drake = Dragula(containers);
+  this.drake.on('drag', this.handleDrag);
+  this.drake.on('drop', this.handleDrop);
+}
 
   componentWillUnmount() {
     if (this.drake) {
@@ -55,44 +58,81 @@ export default class Board extends React.Component {
     }
   }
 
-  handleDrop() {
-    const lanes = [
-      { key: 'backlog', status: LANE_STATUSES.backlog, element: this.swimlanes.backlog.current },
-      { key: 'inProgress', status: LANE_STATUSES.inProgress, element: this.swimlanes.inProgress.current },
-      { key: 'complete', status: LANE_STATUSES.complete, element: this.swimlanes.complete.current },
-    ];
+  handleDrag(el, source) {
+  this.dragOrigin = {
+    source,
+    nextSibling: el.nextSibling,
+  };
+}
 
-    this.setState(previousState => {
-      const allClients = {};
+handleDrop(el, target, source, sibling) {
+  const lanes = {
+    backlog: LANE_STATUSES.backlog,
+    inProgress: LANE_STATUSES.inProgress,
+    complete: LANE_STATUSES.complete,
+  };
 
-      Object.values(previousState.clients).forEach(lane => {
-        lane.forEach(client => {
-          allClients[client.id] = client;
-        });
-      });
+  const targetKey = Object.keys(this.swimlanes).find(
+    key => this.swimlanes[key].current === target
+  );
 
-      const clients = {
-        backlog: [],
-        inProgress: [],
-        complete: [],
-      };
+  if (!targetKey || !this.dragOrigin) return;
 
-      lanes.forEach(lane => {
-        Array.from(lane.element.children).forEach(card => {
-          const client = allClients[card.getAttribute('data-id')];
+  const cardId = el.getAttribute('data-id');
+  const siblingId = sibling ? sibling.getAttribute('data-id') : null;
 
-          if (client) {
-            clients[lane.key].push({
-              ...client,
-              status: lane.status,
-            });
-          }
-        });
-      });
+  // Restore the DOM before React updates it.
+  const originalNextSibling = this.dragOrigin.nextSibling;
 
-      return { clients };
-    });
+  if (originalNextSibling && originalNextSibling.parentNode === source) {
+    source.insertBefore(el, originalNextSibling);
+  } else {
+    source.appendChild(el);
   }
+
+  this.dragOrigin = null;
+
+  this.setState(previousState => {
+    const clients = {
+      backlog: [...previousState.clients.backlog],
+      inProgress: [...previousState.clients.inProgress],
+      complete: [...previousState.clients.complete],
+    };
+
+    let draggedClient = null;
+
+    Object.keys(clients).forEach(key => {
+      const index = clients[key].findIndex(
+        client => client.id === cardId
+      );
+
+      if (index !== -1) {
+        draggedClient = clients[key].splice(index, 1)[0];
+      }
+    });
+
+    if (!draggedClient) return null;
+
+    draggedClient = {
+      ...draggedClient,
+      status: lanes[targetKey],
+    };
+
+    const targetLane = clients[targetKey];
+
+    const insertIndex = siblingId
+      ? targetLane.findIndex(client => client.id === siblingId)
+      : -1;
+
+    if (insertIndex === -1) {
+      targetLane.push(draggedClient);
+    } else {
+      targetLane.splice(insertIndex, 0, draggedClient);
+    }
+
+    return { clients };
+  });
+}
 
   getClients() {
     return [
