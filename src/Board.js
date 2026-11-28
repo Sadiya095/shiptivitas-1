@@ -15,18 +15,13 @@ export default class Board extends React.Component {
   constructor(props) {
     super(props);
 
-    const clients = this.getClients().map(client => ({
-      ...client,
-      status: LANE_STATUSES.backlog,
-    }));
-
-    this.state = {
-      clients: {
-        backlog: clients,
-        inProgress: [],
-        complete: [],
-      },
-    };
+  this.state = {
+  clients: {
+    backlog: [],
+    inProgress: [],
+    complete: [],
+  },
+};  
 
     this.swimlanes = {
       backlog: React.createRef(),
@@ -50,6 +45,34 @@ componentDidMount() {
   this.drake = Dragula(containers);
   this.drake.on('drag', this.handleDrag);
   this.drake.on('drop', this.handleDrop);
+  fetch('http://localhost:3001/api/v1/clients')
+  .then(response => {
+    if (!response.ok) {
+      throw new Error('Failed to fetch clients');
+    }
+    return response.json();
+  })
+  .then(data => {
+    const clients = {
+      backlog: [],
+      inProgress: [],
+      complete: [],
+    };
+
+    data.forEach(client => {
+      const key = client.status === 'in-progress'
+        ? 'inProgress'
+        : client.status;
+
+      clients[key].push({
+        ...client,
+        id: String(client.id),
+      });
+    });
+
+    this.setState({ clients });
+  })
+  .catch(error => console.error('Error loading clients:', error));
 }
 
   componentWillUnmount() {
@@ -131,7 +154,35 @@ handleDrop(el, target, source, sibling) {
     }
 
     return { clients };
-  });
+}, () => {
+  const updatedLane = this.state.clients[targetKey];
+
+  const updatedIndex = updatedLane.findIndex(
+    client => client.id === cardId
+  );
+
+  if (updatedIndex === -1) return;
+
+  const updatedClient = updatedLane[updatedIndex];
+
+  fetch(`http://localhost:3001/api/v1/clients/${cardId}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      status: updatedClient.status,
+      priority: updatedIndex + 1,
+    }),
+  })
+    .then(response => {
+      if (!response.ok) {
+        throw new Error('Failed to update client');
+      }
+      return response.json();
+    })
+    .catch(error => console.error('Error updating client:', error));
+});
 }
 
   getClients() {
